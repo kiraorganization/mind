@@ -64,6 +64,20 @@ export function htmlToText(html: string): string {
 
 const FREQ_AR = ['ال', 'في', 'من', 'على', 'هذا', 'التي', 'أن', 'مع', 'إلى', 'كان'];
 
+
+/** Rebuild paragraphs from PDF line breaks so sentences are never cut at a line wrap. */
+export function reflowLines(text: string): string {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const paras: string[] = [];
+  let cur = '';
+  for (const ln of lines) {
+    cur = cur ? cur + ' ' + ln : ln;
+    if (/[.!?؟:]$/.test(ln) || ln.split(/\s+/).length <= 8) { paras.push(cur); cur = ''; }
+  }
+  if (cur) paras.push(cur);
+  return paras.join('\n\n');
+}
+
 /** PDF text often comes in visual order and Arabic presentation forms; normalise both. */
 export function fixArabicPdfText(input: string): string {
   const nfkc = input.normalize('NFKC');
@@ -104,7 +118,7 @@ async function parsePdf(file: File): Promise<ParsedDoc> {
   return {
     title: file.name.replace(/\.[^.]+$/, ''),
     type: 'pdf',
-    text: pages.map(pg => fixArabicPdfText(pg)).join('\n\u000c\n'),
+    text: pages.map(pg => reflowLines(fixArabicPdfText(pg))).join('\n\u000c\n'),
     pages: doc.numPages,
   };
 }

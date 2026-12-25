@@ -230,7 +230,19 @@ export function chunkText(text: string, target = 900): ChunkInput[] {
   const out: ChunkInput[] = [];
   pages.forEach((pageText, pi) => {
     const pageNo = pages.length > 1 ? pi + 1 : undefined;
-    const paras = pageText.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+    const rawParas = pageText.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+    const paras: string[] = [];
+    for (const para of rawParas) {
+      if (para.length <= target * 1.4) { paras.push(para); continue; }
+      // long block (common in PDFs with single line breaks): pack whole sentences instead
+      const sents = para.replace(/\n/g, ' ').split(/(?<=[.!?؟])\s+/).map(x => x.trim()).filter(Boolean);
+      let acc = '';
+      for (const s of sents) {
+        if (acc.length + s.length > target && acc) { paras.push(acc); acc = ''; }
+        acc += (acc ? ' ' : '') + s;
+      }
+      if (acc) paras.push(acc);
+    }
     let buf = '';
     let heading: string | undefined;
     for (const p of paras) {
@@ -264,7 +276,8 @@ export function snippetAround(text: string, terms: string[], len = 190): { text:
 export function fmtBytes(n: number): string {
   if (n < 1024) return n + ' B';
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-  return (n / 1024 / 1024).toFixed(1) + ' MB';
+  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
 }
 
 export function fmtDate(ts: number, lang: 'ar' | 'en' = 'ar'): string {

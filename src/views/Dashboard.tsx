@@ -46,12 +46,12 @@ export default function Dashboard({ api }: { api: Api }) {
         {[
           { v: docs.length, k: t('docs'), i: 'library' },
           { v: notes.length, k: t('notes'), i: 'notes' },
-          { v: totalWords.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en'), k: t('words'), i: 'file' },
+          { v: totalWords.toLocaleString('en'), k: t('words'), i: 'file' },
           { v: entities.length, k: 'كيانات', i: 'graph' },
         ].map((s, i) => (
           <div className="card" key={i}>
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-              <span className="pill">{s.k}</span>
+              <span className="faint tiny">{s.k}</span>
               <span style={{ color: 'var(--accent-2)' }}><Icon name={s.i} size={16} /></span>
             </div>
             <div className="stat"><span className="v">{s.v}</span><span className="k">{s.k}</span></div>

@@ -3,20 +3,37 @@ import { Api } from '../api';
 import { Icon, Empty } from '../components';
 import { Message } from '../lib/core';
 
-function renderAnswer(text: string, onCite: (n: number) => void) {
-  const parts = text.split(/(\[\d+\])/g);
+function inline(text: string, onCite: (n: number) => void, keyBase: string) {
+  const parts = text.split(/(\[\d+\]|\*\*[^*]+\*\*)/g);
   return parts.map((p, i) => {
-    const m = p.match(/^\[(\d+)\]$/);
-    if (m) return <span key={i} className="cite" onClick={() => onCite(Number(m[1]))}>{m[1]}</span>;
-    const bold = p.split(/(\*\*[^*]+\*\*)/g).map((seg, j) => {
-      const b = seg.match(/^\*\*([^*]+)\*\*$/);
-      if (b) return <strong key={j}>{b[1]}</strong>;
-      return <span key={j}>{seg}</span>;
-    });
-    if (p.startsWith('### ')) return <div key={i} style={{ fontWeight: 700, margin: '2px 0 8px', color: 'var(--accent-2)' }}>{p.slice(4)}</div>;
-    if (p.startsWith('> ')) return <div key={i} className="tiny faint" style={{ borderInlineStart: '2px solid var(--accent-line)', paddingInlineStart: 8, marginTop: 8 }}>{p.slice(2)}</div>;
-    return <div key={i} style={{ whiteSpace: 'pre-wrap' }}>{bold}</div>;
+    const cite = p.match(/^\[(\d+)\]$/);
+    if (cite) return <span key={keyBase + i} className="cite" onClick={() => onCite(Number(cite[1]))}>{cite[1]}</span>;
+    const bold = p.match(/^\*\*([^*]+)\*\*$/);
+    if (bold) return <strong key={keyBase + i}>{bold[1]}</strong>;
+    return <React.Fragment key={keyBase + i}>{p}</React.Fragment>;
   });
+}
+
+function renderAnswer(text: string, onCite: (n: number) => void) {
+  const lines = text.split('\n');
+  const blocks: React.ReactNode[] = [];
+  let para: string[] = [];
+  const flush = () => {
+    if (!para.length) return;
+    blocks.push(<p key={'p' + blocks.length} dir="auto" style={{ margin: '0 0 8px' }}>{inline(para.join(' '), onCite, 'p' + blocks.length + '-')}</p>);
+    para = [];
+  };
+  lines.forEach((raw, i) => {
+    const line = raw.trimEnd();
+    if (!line.trim()) { flush(); return; }
+    if (line.startsWith('### ')) { flush(); blocks.push(<div key={'h' + i} dir="auto" style={{ fontWeight: 700, color: 'var(--accent-2)', margin: '4px 0 10px' }}>{line.slice(4)}</div>); return; }
+    if (line.startsWith('> ')) { flush(); blocks.push(<div key={'q' + i} dir="auto" className="tiny faint" style={{ borderInlineStart: '2px solid var(--accent-line)', paddingInlineStart: 8, margin: '8px 0' }}>{line.slice(2)}</div>); return; }
+    if (/^\*\*[^*]+\*\*$/.test(line.trim())) { flush(); blocks.push(<div key={'b' + i} dir="auto" style={{ fontWeight: 650, fontSize: 13, margin: '10px 0 4px' }}>{line.trim().slice(2, -2)}</div>); return; }
+    if (line.trim().startsWith('•')) { flush(); blocks.push(<div key={'l' + i} dir="auto" style={{ margin: '0 0 6px', paddingInlineStart: 4 }}>{inline(line.trim(), onCite, 'l' + i + '-')}</div>); return; }
+    para.push(line.trim());
+  });
+  flush();
+  return blocks;
 }
 
 export default function Assistant({ api }: { api: Api }) {
@@ -86,7 +103,7 @@ export default function Assistant({ api }: { api: Api }) {
                     {m.citations.map(c => (
                       <div key={c.chunkId} className="source-row" onClick={() => api.openDoc(c.docId)}>
                         <span className="cite">{c.n}</span>
-                        <span style={{ flex: 1 }}>{c.docTitle}{c.page ? ` — صفحة ${c.page}` : ''}</span>
+                        <span dir="auto" style={{ flex: 1 }}>{c.docTitle}{c.page ? ` — صفحة ${c.page}` : ''}</span>
                         <span className="tiny faint">فتح</span>
                       </div>
                     ))}

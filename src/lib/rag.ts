@@ -23,23 +23,54 @@ function toCitation(hit: SearchHit, n: number): Citation {
   };
 }
 
-/** Pick the sentences from the retrieved chunks that best answer the question. */
+/** Complete sentences only: never return a fragment cut mid-sentence. */
+export function completeSentences(text: string): string[] {
+  const out: string[] = [];
+  const paras = text.replace(/\u000c/g, ' ').split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+  for (const para of paras) {
+    const words = para.split(/\s+/).length;
+    const isHeading = para.length < 90 && !/[.!?؟]$/.test(para) && words < 12;
+    if (isHeading) continue;
+    const flat = para.replace(/\s+/g, ' ').replace(/…/g, ' ').trim();
+    const parts = flat.split(/(?<=[.!?؟])\s+/);
+    let i = 0;
+    while (i < parts.length) {
+      let s = (parts[i] || '').trim();
+      let j = i;
+      // extend across fragments until we reach real sentence punctuation (max 3 joins)
+      while (s && !/[.!?؟]$/.test(s) && j + 1 < parts.length && j - i < 3) {
+        j++;
+        s = (s + ' ' + parts[j].trim()).trim();
+      }
+      if (s && /[.!?؟]$/.test(s) && s.length >= 30) {
+        const first = s.trim()[0] || '';
+        const latinStart = /[A-Za-z]/.test(first);
+        // drop fragments that continue a sentence from a previous chunk
+        if (!latinStart || /[A-Z0-9"'“(]/.test(first)) out.push(s);
+      }
+      i = j + 1;
+    }
+  }
+  return out;
+}
+
+/** Pick complete sentences from the retrieved chunks (full chunk text, not the search snippet). */
 function bestSentences(hits: SearchHit[], terms: string[], max = 4): { sentence: string; hit: SearchHit }[] {
   const scored: { sentence: string; hit: SearchHit; score: number }[] = [];
   const seen = new Set<string>();
   for (const hit of hits) {
-    const sents = sentenceSplit(hit.snippet.length > 400 ? hit.snippet : hit.snippet);
+    const sents = completeSentences(hit.text || '');
     for (const s of sents) {
       const toks = tokenize(s);
-      if (toks.length < 4) continue;
-      const key = s.slice(0, 60);
+      if (toks.length < 5) continue;
+      const key = s.slice(0, 70);
       if (seen.has(key)) continue;
       let overlap = 0;
       for (const t of terms) if (toks.includes(t)) overlap++;
-      const score = overlap * 2 + Math.min(2, s.length / 160) + hit.score * 0.35;
-      if (overlap === 0 && s.length < 60) continue;
+      const score = overlap * 2.2 + Math.min(2, s.length / 200) + hit.score * 0.4;
+      if (overlap === 0) continue;
       seen.add(key);
-      scored.push({ sentence: s.trim(), hit, score });
+      scored.push({ sentence: s, hit, score });
     }
   }
   scored.sort((a, b) => b.score - a.score);
@@ -116,33 +147,30 @@ export function answerLocally(index: SearchIndex, question: string, docs: Doc[])
     };
   }
 
-  // default: grounded answer
-  const picked = bestSentences(strong, terms, 4);
-  const citations: Citation[] = [];
+  // default: grounded answer, grouped per source, complete sentences only
+  const picked = bestSentences(strong, terms, 6);
   const usedHits: SearchHit[] = [];
-  for (const p of picked) {
-    if (!usedHits.find(h => h.chunkId === p.hit.chunkId)) usedHits.push(p.hit);
-  }
-  usedHits.forEach((h, i) => citations.push(toCitation(h, i + 1)));
+  for (const p of picked) if (!usedHits.find(h => h.chunkId === p.hit.chunkId)) usedHits.push(p.hit);
+  const citations: Citation[] = usedHits.slice(0, 3).map((h, i) => toCitation(h, i + 1));
 
-  const lines = picked.map(p => {
-    const n = citations.findIndex(c => c.chunkId === p.hit.chunkId) + 1;
-    return '• ' + p.sentence + ` [${n || 1}]`;
-  });
+  const blocks = citations.map((c, i) => {
+    const sents = picked.filter(p => p.hit.chunkId === c.chunkId).slice(0, 2);
+    const body = sents.length
+      ? sents.map(x => '• ' + x.sentence + ` [${i + 1}]`).join('\n')
+      : '• ' + c.snippet + ` [${i + 1}]`;
+    return `**${c.docTitle}${c.page ? ' — صفحة ' + c.page : ''}**\n${body}`;
+  }).join('\n\n');
 
   const distinctDocs = new Set(citations.map(c => c.docId)).size;
-  let tail = '';
-  if (distinctDocs > 1) {
-    tail = `\n\n**استنتاج من عدة مصادر:** الجمل أعلاه مأخوذة من ${distinctDocs} مستندات مختلفة، وربطها ببعضها استنتاج منّي وليس نصاً حرفياً في أي منها.`;
-  }
-  const first = citations[0];
-  const pageNote = first?.page ? ` (صفحة ${first.page}${first.page ? '' : ''})` : '';
+  const tail = distinctDocs > 1
+    ? `\n\n**استنتاج من عدة مصادر:** الجمل أعلاه مأخوذة من ${distinctDocs} مستندات مختلفة، وربطها ببعضها استنتاج منّي وليس نصاً حرفياً في أي منها.`
+    : '';
 
   return {
     kind: distinctDocs > 1 ? 'inference' : 'source',
     text:
-      `### من مصادرك${pageNote}\n${lines.join('\n')}\n\n` +
-      `> الإجابة مبنية على ${citations.length} مقطع من مكتبتك. الأرقام بين الأقواس تشير إلى المصادر بالأسفل.` +
+      `### من مصادرك\n${blocks}\n\n` +
+      `> الإجابة مبنية على ${citations.length} مقطع من مكتبتك، والجمل منقولة كاملة من المستند. الأرقام بين الأقواس تشير إلى المصادر بالأسفل.` +
       tail,
     citations,
   };

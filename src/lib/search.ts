@@ -10,6 +10,7 @@ export interface SearchHit {
   heading?: string;
   score: number;
   snippet: string;
+  text: string;
   terms: string[];
 }
 
@@ -113,7 +114,7 @@ export class SearchIndex {
       out.push({
         docId: doc.id, docTitle: doc.title, docType: doc.type, chunkId,
         page: meta.page, heading: meta.heading, score,
-        snippet: snip.text, terms: terms4,
+        snippet: snip.text, text: meta.text, terms: terms4,
       });
     }
     out.sort((a, b2) => b2.score - a.score);

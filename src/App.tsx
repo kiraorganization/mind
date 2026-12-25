@@ -674,7 +674,7 @@ export default function App() {
             {C.fmtBytes(storage.used)} / {storage.quota ? C.fmtBytes(storage.quota) : '—'}
           </div>
           <div className="storage-bar"><i style={{ width: usedPct + '%' }} /></div>
-          <div className="storage-line">{docs.length} {t('docs')} · {totalWords.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en')} {t('words')}</div>
+          <div className="storage-line">{docs.length} {t('docs')} · {totalWords.toLocaleString('en')} {t('words')}</div>
         </div>
       </aside>
 
